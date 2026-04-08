@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "redhat-docs": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/env/bin/python",
+      "args": [
+        "${workspaceFolder}/redhat_docs.py"
+      ]
+    }
+  }
+}
