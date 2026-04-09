@@ -1,0 +1,115 @@
+---
+# Ansible Playbook: Enable IIS on Windows Server 2022
+#
+# References (Red Hat / Ansible documentation):
+#   - ansible.windows.win_feature module:
+#     https://docs.ansible.com/ansible/latest/collections/ansible/windows/win_feature_module.html
+#   - ansible.windows.win_service module:
+#     https://docs.ansible.com/ansible/latest/collections/ansible/windows/win_service_module.html
+#   - Setting up a Windows Host (WinRM):
+#     https://docs.ansible.com/ansible/latest/os_guide/windows_winrm.html
+#
+# Prerequisites:
+#   1. Install the ansible.windows collection:
+#        ansible-galaxy collection install ansible.windows
+#   2. WinRM must be configured on the Windows Server 2022 target host.
+#   3. The control node must be able to reach the target over WinRM (default port 5986 for HTTPS).
+#
+# Usage:
+#   ansible-playbook -i inventory.ini enable_iis_windows2022.yml
+
+- name: Enable IIS on Windows Server 2022
+  hosts: windows_servers
+  gather_facts: true
+
+  tasks:
+    # ---------------------------------------------------------------
+    # Task 1: Install IIS Web-Server role with sub-features and
+    #          management tools using ansible.windows.win_feature.
+    #
+    # Module: ansible.windows.win_feature
+    #   - Uses Install-WindowsFeature cmdlet on Windows 2012+
+    #   - Parameters:
+    #       name: list of Windows feature names (use Get-WindowsFeature
+    #             on the server to list all available features)
+    #       state: present (install) or absent (uninstall)
+    #       include_sub_features: install all sub-features
+    #       include_management_tools: install IIS Management Console etc.
+    # ---------------------------------------------------------------
+    - name: Install IIS Web-Server with all sub-features and management tools
+      ansible.windows.win_feature:
+        name:
+          - Web-Server
+        state: present
+        include_sub_features: true
+        include_management_tools: true
+      register: iis_install
+
+    # ---------------------------------------------------------------
+    # Task 2: Reboot the server if the feature installation requires it.
+    #
+    # The win_feature module returns 'reboot_required: true' when the
+    # target server needs a reboot to complete the installation.
+    # ---------------------------------------------------------------
+    - name: Reboot if IIS installation requires it
+      ansible.windows.win_reboot:
+      when: iis_install.reboot_required
+
+    # ---------------------------------------------------------------
+    # Task 3: Ensure the W3SVC (World Wide Web Publishing Service) is
+    #          running and set to start automatically.
+    #
+    # Module: ansible.windows.win_service
+    #   - Manages Windows services
+    #   - Parameters:
+    #       name: service name (W3SVC for IIS)
+    #       start_mode: auto | delayed | disabled | manual
+    #       state: started | stopped | restarted | paused | absent
+    # ---------------------------------------------------------------
+    - name: Ensure W3SVC (IIS) service is running and set to auto start
+      ansible.windows.win_service:
+        name: W3SVC
+        start_mode: auto
+        state: started
+
+    # ---------------------------------------------------------------
+    # Task 4: (Optional) Install additional IIS features commonly
+    #          needed for web application hosting.
+    #
+    # Common IIS sub-features on Windows Server 2022:
+    #   Web-Common-Http    - Common HTTP features
+    #   Web-Asp-Net45      - ASP.NET 4.x support
+    #   Web-Net-Ext45      - .NET Extensibility 4.x
+    #   Web-ISAPI-Ext      - ISAPI Extensions
+    #   Web-ISAPI-Filter   - ISAPI Filters
+    #   Web-Mgmt-Console   - IIS Management Console
+    #   Web-Scripting-Tools - IIS Management Scripts and Tools
+    # ---------------------------------------------------------------
+    - name: Install additional IIS components for web application hosting
+      ansible.windows.win_feature:
+        name:
+          - Web-Common-Http
+          - Web-Asp-Net45
+          - Web-Net-Ext45
+          - Web-ISAPI-Ext
+          - Web-ISAPI-Filter
+          - Web-Mgmt-Console
+          - Web-Scripting-Tools
+        state: present
+      register: iis_extras
+
+    - name: Reboot if additional IIS components require it
+      ansible.windows.win_reboot:
+      when: iis_extras.reboot_required
+
+    # ---------------------------------------------------------------
+    # Task 5: Verify IIS is operational by checking the service state.
+    # ---------------------------------------------------------------
+    - name: Verify W3SVC service is running
+      ansible.windows.win_service:
+        name: W3SVC
+      register: w3svc_status
+
+    - name: Display W3SVC service status
+      ansible.builtin.debug:
+        msg: "IIS (W3SVC) service state: {{ w3svc_status.state }}, start mode: {{ w3svc_status.start_mode }}"
